@@ -1,0 +1,54 @@
+Engine read-back via Camunda REST API, 2026-12-02T18:23:22Z
+instance state: COMPLETED | incident: False | version: 1
+  element Start COMPLETED
+  element MergeCheckBasket COMPLETED
+  element CheckBasket COMPLETED
+  element BasketValid COMPLETED
+  element ReviewOrder COMPLETED
+  element Confirmed COMPLETED
+  element CreateOrder COMPLETED
+  element MergePayment COMPLETED
+  element TakePayment COMPLETED
+  element PaymentStatus COMPLETED
+  element FinaliseOrder COMPLETED
+  element NotifyProducers COMPLETED
+  element ConfirmCustomer COMPLETED
+  element Completed COMPLETED
+  user task: Review order and
+confirm purchase | state COMPLETED | form: ('g10_checkout_review', 'version', 1)
+  var acceptedQuoteId = "quote-2251799870674533"
+  var applesQty = 1
+  var basket = {"apples":1,"bread":1}
+  var basketIssuesText = ""
+  var breadQty = 1
+  var checkoutId = "2251799870674533"
+  var checkoutStatus = "paid"
+  var checkoutValid = true
+  var confirmationReference = "confirmation-order-2251799870674533"
+  var confirmationStatus = "simulated"
+  var currency = "GBP"
+  var declineReason = null
+  var declinedAttemptId = null
+  var demoScenario = "success"
+  var fulfilmentHours = 72
+  var leadTimeHours = 72
+  var orderId = "order-2251799870674533"
+  var paymentAttemptId = "order-2251799870674533-1"
+  var paymentAttemptNo = 1
+  var paymentDate = "2026-12-02T18:20:26+00:00"
+  var paymentMethodRef = "mock-card"
+  var paymentRecoveryReady = false
+  var paymentReference = "mock-order-2251799870674533-1"
+  var paymentStatus = "succeeded"
+  var producerNotifications = [{"producerId":"Orchard","orderId":"order-2251799870674533","collectionArrangement":"Collect from Orchard, 72 hours after ordering","collectionLeadTimeHours":72,"items":[{"item":"Apple boxes","quantity":1}],"status":"simulated"},{"producerId":"Bakery","orderId":"order-2251799870674533","collectionArrangement":"Collect from Bakery, 72 hours after ordering","collectionLeadTimeHours":72,"items":[{"item":"Bread loaves","quantity":1}],"status":"simulated"}]
+  var producerOrders = [{"producerId":"Orchard","itemId":"apples","item":"Apple boxes","quantity":1,"grossMinor":600,"commissionMinor":30,"netMinor":570,"collectionLeadTimeHours":72,"collectionArrangement":"Collect from Orchard, 72 hours after ordering","orderId":"order-2251799870674533","paymentReference":"mock-order-2251799870674533-1","paymentDate":"2026-12-02T18:20:26+00:00","settlementStatus":"paid-awaiting-settlement"},{"producerId":"Bakery","itemId":"bread","item":"Bread loaves","quantity":1,"grossMinor":400,"commissionMinor":20,"netMinor":380,"collectionLeadTimeHours":72,"collectionArrangement":"Collect from Bakery, 72 hours after ordering","orderId":"order-2251799870674533","paymentReference":"mock-order-2251799870674533-1","paymentDate":"2026-12-02T18:20:26+00:00","settlementStatus":"paid-awaiting-settlement"}]
+  var purchaseChoice = "confirm"
+  var purchaseConfirmed = true
+  var quoteId = "quote-2251799870674533"
+  var quoteSummary = "1 x Apple boxes from Orchard: £6.00\n1 x Bread loaves from Bakery: £4.00\nCollect from Orchard, 72 hours after ordering\nCollect from Bakery, 72 hours after ordering\nTotal: £10.00"
+  var quoteSummary = "1 x Apple boxes from Orchard: £6.00\n1 x Bread loaves from Bakery: £4.00\nCollect from Orchard, 72 hours after ordering\nCollect from Bakery, 72 hours after ordering\nTotal: £10.00"
+  var quotedOrder = {"producerOrders":[{"producerId":"Orchard","itemId":"apples","item":"Apple boxes","quantity":1,"grossMinor":600,"commissionMinor":30,"netMinor":570,"collectionLeadTimeHours":72,"collectionArrangement":"Collect from Orchard, 72 hours after ordering"},{"producerId":"Bakery","itemId":"bread","item":"Bread loaves","quantity":1,"grossMinor":400,"commissionMinor":20,"netMinor":380,"collectionLeadTimeHours":72,"collectionArrangement":"Collect from Bakery, 72 hours after ordering"}],"totalAmountMinor":1000}
+  var reservationId = "reserve-2251799870674533"
+  var reservationStatus = "sold"
+  var stockRemaining = {"apples":4,"bread":7}
+  var totalAmountMinor = 1000
