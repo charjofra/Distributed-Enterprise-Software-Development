@@ -90,3 +90,54 @@ Figure 1: Strategic BPMN model showing the producer, marketplace, customer and p
 ## Operational BPMN Diagrams
 ![BPMN Model: Multivendor checkout](images/Multivendor%20checkout%20model.png)
 ![BPMN Model: Weekly producer settlement](images/Weekly%20Producer%20Settlement%20Model.png)
+
+# Sprint 3
+
+## Legal, Ethical, Social and Professional Considerations
+
+This section explains the legal, ethical, social and professional issues affecting the BRFN marketplace, and where each one is reflected in our i* SD model and our two operational BPMN processes (Checkout and Weekly Settlement).
+
+### Legal
+
+| Consideration | What it means for BRFN | Where it is reflected |
+|---|---|---|
+| **UK GDPR and Data Protection Act 2018** | The platform handles customers' personal data (contact and delivery details) and producers' business and payout details. Data should only be collected where it is needed to fulfil an order, and only shared with the parties who need it. | *Safe checkout* softgoal (SD). In the Checkout process, "Notify relevant producers" sends each producer only their own producer-specific paid order, not the whole basket or other producers' details. |
+| **Automated decisions (UK GDPR Article 22)** | Decisions that affect a producer's income should not be made purely automatically. | In the Settlement process, a mismatch in records or a failed payout is passed to a person: "Investigate reconciliation discrepancy" and "Review unsuccessful payout". Producer disputes go to "Investigate producer-reported discrepancy". |
+| **Payment security (PCI DSS) and Strong Customer Authentication** | Card details must be protected. By using an external payment provider, BRFN never handles or stores card details itself. | *Payment information* dependency runs directly between Customer and Payment provider (SD). In Checkout, "Take sandbox payment" only exchanges a payment request and payment result with the external payment service (sandbox/mock). |
+| **Consumer Contracts Regulations 2013 and Consumer Rights Act 2015** | Customers must be able to back out of a purchase, and must not be charged for something they did not agree to. | *Cancellation or refund* goal (SD). In Checkout, the customer can cancel at every decision point ("Continue?", "Purchase confirmed?", "Retry payment?"), which leads to "Close checkout and release reservation". Payment is only taken after the customer confirms the order. |
+| **Food Information Regulations 2014** | For food sold online, allergen and other mandatory information must be available before the customer buys. | *Product catalogue* and *Product data* dependencies (SD): producers are responsible for supplying accurate product information for the catalogue. |
+| **Financial record-keeping (HMRC)** | Business financial records must be kept and be auditable (normally for six years). | *Settlement statement* (SD). In Settlement: "Reconcile orders against payment records", "Record successful producer settlement", and "Record discrepancy investigation outcome". |
+| **Transparency to business users (Platform-to-Business rules)** | Producers selling through the platform should be told clearly how they are charged and be able to raise complaints. | "Calculate producer gross, 5% commission and net payout" and "Send producer settlement statement" give each producer a weekly statement. The producer can review it and "Submit discrepancy report to marketplace". |
+
+### Ethical
+
+- **Fair and transparent commission:** the 5% commission is calculated the same way for every producer and reported on their weekly settlement statement, so they can check what they were paid.
+- **Human oversight:** routine steps are automated (service tasks), but exceptions involving money are reviewed by Finance and Settlement Operations staff.
+- **Avoiding double charging:** if the payment service has an unresolved issue, staff investigate and check the same payment attempt ("Investigate payment service issue") before the payment is retried.
+- **Accurate records before payment:** producers are only paid after their orders have been reconciled against payment records ("Records match?"), which protects both producers and the platform from incorrect payouts.
+
+### Social
+
+- **Supporting the local food economy:** the platform lets small Bristol producers sell online without building their own shop, and weekly payouts help their cash flow.
+- **Reducing admin for small producers:** the *Less manual admin* softgoal (SD) is supported by automating stock checks, order allocation, settlement calculations and statements.
+- **Customer choice:** customers can amend their basket when stock is unavailable instead of losing the whole order ("Amend basket or cancel").
+- **Accessibility:** customer and staff forms should use clear labels and simple choices, and the web front end should meet WCAG 2.2 AA (Equality Act 2010).
+
+### Professional
+
+- **BCS Code of Conduct:** we followed its four principles:
+  - public interest: protecting customer data and payment security
+  - professional competence and integrity: careful modelling and testing of the processes
+  - duty to the relevant authority: following the module brief and the case study
+  - duty to the profession: honest reporting, including current limitations
+- **Safe testing:** only a payment sandbox/mock and made-up test data are used. No real card or personal data is entered into Camunda.
+- **Traceability:** dependencies in the i* SD model are traced to the strategic BPMN pools and the operational BPMN tasks.
+
+### Current issues
+
+- **Refunds after payment** are not yet modelled. Customers can cancel before paying, but not after the order is confirmed.
+- **Supplier fulfilment** (producers packing orders and updating status) is outside the current Checkout process.
+- **Timeouts:** there are no timeouts on customer decisions or on waiting for payout results. These would stop reservations or settlements waiting indefinitely.
+- **Discrepancy outcomes** are recorded but not yet sent back to the producer.
+
+
