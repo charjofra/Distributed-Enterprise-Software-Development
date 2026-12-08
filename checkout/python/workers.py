@@ -4,8 +4,6 @@ Job workers for the BRFN Multi-Vendor Checkout process (g10_Process_Checkout).
 Follows the DESD Camunda 8 SaaS practical: one async callback per job type,
 registered in register_workers(), using camunda-orchestration-sdk.
 All stock, orders, payments and notifications are simulated.
-
-AI-use declaration: see ../README.md.
 """
 
 from datetime import datetime, timezone

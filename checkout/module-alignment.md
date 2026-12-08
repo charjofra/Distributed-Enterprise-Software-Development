@@ -1,6 +1,6 @@
 # Module alignment: Multi-Vendor Checkout
 
-References are to UFCFTR-30-3 materials on Blackboard (2026-27). Materials are not reproduced here. This records what was checked, not anyone's attendance.
+References are to UFCFTR-30-3 materials on Blackboard (2026-27). Materials are not reproduced here.
 
 Short names: **Lab P1 / P2** = "TUTORIAL: BPM Automation with Camunda 8 (SaaS)" Part 01 / Part 02 (Operational Process Model & Automation). **DS** = "Introduction to Distributed Systems.pdf".
 
@@ -34,8 +34,8 @@ The i* diagrams show Customer, BFRN platform, Producer and Payment provider, whi
 
 | Criterion | Weight | Current evidence | Gap |
 |---|---|---|---|
-| End-to-end automation | 30% | Worker for all tasks; mocked tests; five main business outcomes passed on Camunda | Settlement is another member's |
-| Forms and implementation | 15% | 4 linked forms, retry defect fixed | Only the review form submitted in Tasklist; the others viewed there and completed or left via the API |
+| End-to-end automation | 30% | Worker for all tasks; mocked tests; five main business outcomes run on Camunda | Settlement is another member's |
+| Forms and implementation | 15% | 4 linked forms; retry choice value corrected to `retry`, retry route run on Camunda with the choice submitted through the API | Only the review form submitted in Tasklist; the others viewed there and completed or left via the API |
 | Service and process integration | 15% | 7 job types via the SDK | Externals simulated; no messages; settlement handoff not agreed |
 | Consistency and Task 2 readiness | 15% | Contracts documented; tests tie files together | i* links need confirming; records not persisted |
 | LESP evaluation | 10% | README table | Group discussion linked to i* |
@@ -56,13 +56,6 @@ Checkout implements Use Case 2; coverage is in the README. To confirm with the t
 | #28 Error boundary events | Done as designed | One boundary on payment; other faults raise incidents | Confirm the team accepts incidents elsewhere |
 | #30 IDs, messages, correlation | Checkout part done | Process ID; no messages | Settlement part |
 | #31 Job types and variables | Done | README contracts | Team review |
-| #32 Form keys | Checked statically | Consistency test; review form used in Tasklist (T1); retry and investigation forms resolved by the engine, completed by API | All four forms rendered in Tasklist (see screenshots); submit the other three by hand when rehearsing |
+| #32 Form keys | Checked statically | Consistency test; review form used in Tasklist (T1); retry and investigation forms resolved by the engine, completed by API | All four forms were viewed in Tasklist; submit the other three by hand when rehearsing |
 
 Not covered here: #22 (personal data, partly), #23, #24 (allergen information is not in checkout), #25 (refund rights; no refund route exists).
-
-## Reviewed and not reviewed
-**Read for this work:** Lab P1 and P2; Class Example source; the operational modelling, components and ethics slide decks; DS pages 12 and 27-31; Task 1 brief (local copy); announcements; Case Study v2 and Task 1 Use Cases (downloaded separately).
-
-**Opened or searched only:** Coffee Shop example model; FEEL lab; Requirements Handling; the ethics practical.
-
-**Not reviewed:** all lecture recordings (Panopto links, and a SharePoint i* lecture, could not be accessed, so no timestamps are cited); i*, strategic modelling and Weeks 7-9 materials; the external step-by-step guides linked from the labs.
