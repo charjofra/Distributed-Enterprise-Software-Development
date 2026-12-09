@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.env
+*-env.sh
+credentials*.sh
+credentials*.ps1
+
+# Camunda API client downloads
+.env
+*.env
+*.env.txt
+*-env.sh
+*-env.txt
+*-env.ps1
+*-env.yaml
+CamundaCloud*
+credentials*
+*client-secret*

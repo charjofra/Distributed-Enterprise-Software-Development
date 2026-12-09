@@ -1,0 +1,609 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions_Checkout" targetNamespace="https://example.org/brfn/checkout" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.9.0">
+  <bpmn:error id="Error_PaymentReview" name="Payment requires investigation" errorCode="PAYMENT_REVIEW_REQUIRED"/>
+  <bpmn:collaboration id="Collaboration_Checkout">
+    <bpmn:participant id="Pool_Producers" name="Producers - external participants (fulfilment is outside this checkout)"/>
+    <bpmn:participant id="Pool_Checkout" name="BRFN marketplace - checkout workflow" processRef="g10_Process_Checkout"/>
+    <bpmn:participant id="Pool_Payment" name="External payment service - sandbox or mock"/>
+    <bpmn:messageFlow id="mf_producer" sourceRef="NotifyProducers" targetRef="Pool_Producers" name="Producer-specific paid order"/>
+    <bpmn:messageFlow id="mf_request" sourceRef="TakePayment" targetRef="Pool_Payment" name="Payment request"/>
+    <bpmn:messageFlow id="mf_result" sourceRef="Pool_Payment" targetRef="TakePayment" name="Payment result"/>
+  </bpmn:collaboration>
+  <bpmn:process id="g10_Process_Checkout" name="Multi-vendor checkout and payment" isExecutable="true">
+    <bpmn:documentation>Scope: one checkout attempt, from a customer opening checkout to a confirmed paid order with notifications, or a cancelled unpaid checkout. Basket browsing is an input. Fulfilment and weekly producer payout are separate processes.
+Pool scope: the marketplace-managed checkout workflow, not an employment boundary. Customers complete its self-service user tasks. Producers and the payment provider are independently controlled external participants. Finance &amp; Settlement Operations is a proposed responsibility based on the reworked WPS.
+Demo configuration: four linked forms, job types, FEEL conditions and the payment error boundary. Deploy the forms with this model and run the included mock worker. Connect identity assignments, durable records and external services separately for a live application.</bpmn:documentation>
+    <bpmn:laneSet id="Lanes_Checkout">
+      <bpmn:lane id="Lane_Customer" name="Customer - self-service">
+        <bpmn:flowNodeRef>AmendBasket</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Continue</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>ReviewOrder</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Confirmed</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>RetryPayment</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Retry</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Platform" name="Marketplace platform">
+        <bpmn:flowNodeRef>Start</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>MergeCheckBasket</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>CheckBasket</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>BasketValid</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>CreateOrder</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>MergePayment</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>TakePayment</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>PaymentStatus</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>MergeCloseCheckout</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>CloseCheckout</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Cancelled</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>PaymentProblem</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>FinaliseOrder</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>NotifyProducers</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>ConfirmCustomer</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Completed</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Finance" name="Finance / support">
+        <bpmn:flowNodeRef>InvestigatePayment</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start" name="Checkout opened">
+      <bpmn:outgoing>f_start</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:exclusiveGateway id="MergeCheckBasket">
+      <bpmn:incoming>f_start</bpmn:incoming>
+      <bpmn:incoming>f_recheck</bpmn:incoming>
+      <bpmn:outgoing>f_to_check</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="CheckBasket" name="Check stock and&#10;fulfilment">
+      <bpmn:documentation>T1 - Validate the whole basket before the customer commits to a purchase.
+Owner: Marketplace platform
+Inputs: checkoutId, basket, requested fulfilment dates and delivery/collection choices; current catalogue and stock.
+Work and rule: Read authoritative product prices, quantities and seasonal dates. Check each producer can meet the chosen delivery/collection arrangement and minimum 48-hour lead time. Identify the producers and prepare a per-producer quote. Reserve all requested quantities atomically if valid; release any partial or replaced reservation if invalid. Do not trust a client-supplied total.
+Outputs: checkoutValid (Boolean), basketIssues, quotedOrder, quoteId, reservationId. The quote includes per-producer items, fulfilment details, gross amount, 5% commission and net share.
+Done when: The response is a fully valid reserved quote, or an explicit list of corrections. No payment has been attempted.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.check-basket" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_to_check</bpmn:incoming>
+      <bpmn:outgoing>f_checked</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="AmendBasket" name="Amend basket&#10;or cancel">
+      <bpmn:documentation>T2 - Let the customer respond to unavailable items or invalid fulfilment choices.
+Owner: Customer - self-service
+Inputs: basketIssues and the current basket.
+Work and rule: Show the failed checks. Let the customer change quantities, remove unavailable products or choose an eligible fulfilment date, then choose recheck or cancel.
+Outputs: Updated basket/fulfilment choices and continueCheckout (Boolean).
+Done when: The customer submits a deliberate choice. Recheck returns through T1, so an edit is never treated as already validated.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:formDefinition formId="g10_checkout_amend" bindingType="deployment"/>
+        <zeebe:ioMapping>
+          <zeebe:output source="= amendChoice = &quot;recheck&quot;" target="continueCheckout"/>
+          <zeebe:output source="= if amendChoice = &quot;recheck&quot; then {apples: applesQty, bread: breadQty} else basket" target="basket"/>
+          <zeebe:output source="= if amendChoice = &quot;recheck&quot; then fulfilmentHours else leadTimeHours" target="leadTimeHours"/>
+        </zeebe:ioMapping>
+        <zeebe:userTask/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_invalid</bpmn:incoming>
+      <bpmn:outgoing>f_amended</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="ReviewOrder" name="Review order and&#10;confirm purchase">
+      <bpmn:documentation>T3 - Obtain informed purchase confirmation after checking availability.
+Owner: Customer - self-service
+Inputs: The reserved quote: total, each producer and its items, delivery/collection commitments, and payment-method reference.
+Work and rule: Present the checked quote and allow confirm or cancel. This task does not silently edit the quoted basket. A changed basket must be revalidated through T1. Use a sandbox payment reference, not card data.
+Outputs: purchaseConfirmed (Boolean), acceptedQuoteId, paymentMethodRef.
+Done when: The customer has accepted this exact quote, or declined to proceed.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:formDefinition formId="g10_checkout_review" bindingType="deployment"/>
+        <zeebe:ioMapping>
+          <zeebe:output source="= purchaseChoice = &quot;confirm&quot;" target="purchaseConfirmed"/>
+          <zeebe:output source="= if purchaseChoice = &quot;confirm&quot; then quoteId else null" target="acceptedQuoteId"/>
+          <zeebe:output source="= if purchaseChoice = &quot;confirm&quot; then &quot;mock-card&quot; else null" target="paymentMethodRef"/>
+        </zeebe:ioMapping>
+        <zeebe:userTask/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_valid</bpmn:incoming>
+      <bpmn:outgoing>f_reviewed</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="CreateOrder" name="Create order and&#10;producer allocations">
+      <bpmn:documentation>T4 - Turn the accepted multi-vendor basket into identifiable, unpaid order records.
+Owner: Marketplace platform
+Inputs: checkoutId, acceptedQuoteId, the matching active reservation and quotedOrder.
+Work and rule: Idempotently create one parent marketplace order and one producer-specific order per producer. Store the accepted gross, commission and net amounts. Keep the financial records unpaid/pending. Verify the accepted quote and reservation still match; inconsistent state must stop for investigation, not proceed to charge.
+Outputs: orderId, producerOrders[], totalAmountMinor, currency and pending allocation records.
+Done when: One recoverable pending order exists, with all producer parts and exact amounts. This task does not pay producers.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.create-order" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_confirmed</bpmn:incoming>
+      <bpmn:outgoing>f_created</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="TakePayment" name="Take sandbox&#10;payment">
+      <bpmn:documentation>T5 - Collect the single customer payment and obtain a definitive result.
+Owner: Marketplace platform
+Inputs: orderId, totalAmountMinor, currency, paymentMethodRef and a durable paymentAttemptId.
+Work and rule: Use a sandbox or mock adapter. Query/reuse the same payment attempt on a retry after a timeout or uncertain result; never blindly charge again. A definitive decline is a normal result. For temporary unavailability, make at most three total worker attempts with backoff; if still unresolved, throw BPMN error PAYMENT_REVIEW_REQUIRED. The boundary event transfers work to T8. A new payment attempt is allowed only after a definitive decline and a fresh customer retry decision.
+Outputs: paymentStatus = "succeeded" or "declined", paymentReference and paymentAttemptId. No successful completion for unknown/unavailable status.
+Done when: The provider result is verified, or the attached error path is taken. Setting a job type does not implement this adapter.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.take-payment" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_to_payment</bpmn:incoming>
+      <bpmn:outgoing>f_payment_result</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="RetryPayment" name="Review decline;&#10;retry or cancel">
+      <bpmn:documentation>T6 - Give the customer the retry opportunity required by the use case.
+Owner: Customer - self-service
+Inputs: A definitive decline reason and the still-pending order total.
+Work and rule: Explain the decline. Let the customer choose a new sandbox payment method and retry, or cancel. Keep the same parent order. Do not offer this route for an uncertain payment result.
+Outputs: retryPayment (Boolean), paymentMethodRef and a fresh retry decision identifier recorded by the application.
+Done when: A new customer decision is available. A retry returns to T5; cancellation releases the reservation in T7.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:formDefinition formId="g10_checkout_retry" bindingType="deployment"/>
+        <zeebe:ioMapping>
+          <zeebe:output source="= retryChoice = &quot;retry&quot;" target="retryPayment"/>
+          <zeebe:output source="= if retryChoice = &quot;retry&quot; then orderId + &quot;-&quot; + string(paymentAttemptNo + 1) else paymentAttemptId" target="paymentAttemptId"/>
+          <zeebe:output source="= if retryChoice = &quot;retry&quot; then paymentAttemptNo + 1 else paymentAttemptNo" target="paymentAttemptNo"/>
+          <zeebe:output source="= if retryChoice = &quot;retry&quot; then &quot;mock-retry-card&quot; else paymentMethodRef" target="paymentMethodRef"/>
+        </zeebe:ioMapping>
+        <zeebe:userTask/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_decline</bpmn:incoming>
+      <bpmn:outgoing>f_retry_decided</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="MergeCloseCheckout">
+      <bpmn:incoming>f_cancel_amend</bpmn:incoming>
+      <bpmn:incoming>f_cancel_review</bpmn:incoming>
+      <bpmn:incoming>f_cancel_retry</bpmn:incoming>
+      <bpmn:outgoing>f_to_close</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="CloseCheckout" name="Close checkout and&#10;release reservation">
+      <bpmn:documentation>T7 - Finish cancelled attempts without leaving stock or pending records stranded.
+Owner: Marketplace platform
+Inputs: checkoutId, reservationId if any, and orderId if already created.
+Work and rule: Release any reservation, close the checkout, and mark any pending unpaid order cancelled. It must also work before an order exists. Reject cancellation if payment status is successful or unknown; those cases require reconciliation, not this route.
+Outputs: checkoutStatus = "cancelled" and updated reservation/order state.
+Done when: No reservation remains for this cancelled attempt. It has not created a successful paid order.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.close" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_to_close</bpmn:incoming>
+      <bpmn:outgoing>f_closed</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="InvestigatePayment" name="Investigate payment&#10;service issue">
+      <bpmn:documentation>T8 - Give unresolved service problems an accountable owner instead of ending or falsely confirming the order.
+Owner: Finance / support
+Inputs: orderId, paymentAttemptId, provider reference if available, failure history and support access to the sandbox.
+Work and rule: A finance/support operator checks service availability and the existing attempt. Keep this task open while the result cannot be determined. Complete only when the existing attempt can be safely queried/retried. Record evidence; do not manually assume success or issue an unrelated new charge. Returning to T5 uses the same attempt.
+Outputs: paymentInvestigationNote and paymentRecoveryReady = true (enforce before completing the user task).
+Done when: The investigation has made it safe for the adapter to determine the original attempt result. The worker then verifies it. This finance/support responsibility is a proposed role, consistent with the reworked WPS model.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:formDefinition formId="g10_checkout_payment_review" bindingType="deployment"/>
+        <zeebe:ioMapping>
+          <zeebe:output source="= recoveryChoice = &quot;ready&quot;" target="paymentRecoveryReady"/>
+          <zeebe:output source="= investigationNote" target="paymentInvestigationNote"/>
+        </zeebe:ioMapping>
+        <zeebe:userTask/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_review_issue</bpmn:incoming>
+      <bpmn:outgoing>f_recovered</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="FinaliseOrder" name="Confirm order, stock&#10;and payment records">
+      <bpmn:documentation>T9 - Make the paid order, stock and producer accounting records consistent.
+Owner: Marketplace platform
+Inputs: Verified successful payment, orderId, the reservation and pending producer allocations.
+Work and rule: Record the single customer payment reference, confirm the parent order and producer orders, and convert reserved stock into sold inventory. Keep each producer’s gross amount, 5% commission and net share as recorded at order creation. Mark each allocation paid and awaiting settlement. Weekly producer payout runs separately using those records and the agreed fulfilment and refund rules. Use a recoverable transaction or equivalent consistency mechanism.
+Outputs: Confirmed order, committed inventory, and producer gross/commission/net records linked to paymentReference.
+Done when: The records needed by fulfilment and weekly settlement are durable. A worker retry must not decrement inventory or create ledger entries twice.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.finalise-order" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_success</bpmn:incoming>
+      <bpmn:outgoing>f_recorded</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sendTask id="NotifyProducers" name="Notify relevant&#10;producers">
+      <bpmn:documentation>T10 - Hand each producer the paid order information needed for preparation.
+Owner: Marketplace platform
+Inputs: Confirmed producerOrders[] and producer contact/delivery endpoints.
+Work and rule: Send one producer-specific notification per relevant producer, containing only that producer's items, quantities, order reference and agreed fulfilment details. The application handles this batch within one task and tracks per-recipient delivery/acceptance to allow safe retries.
+Outputs: Per-producer notification results.
+Done when: Every intended notification has been accepted by the configured delivery channel. This does not mean the producer has fulfilled the goods.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.notify-producers" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_recorded</bpmn:incoming>
+      <bpmn:outgoing>f_producers_notified</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:serviceTask id="ConfirmCustomer" name="Publish customer&#10;confirmation">
+      <bpmn:documentation>T11 - Give the customer a reliable outcome for the complete multi-vendor order.
+Owner: Marketplace platform
+Inputs: Confirmed parent order, producer breakdown and fulfilment commitments.
+Work and rule: Publish the confirmation in the marketplace customer interface, with an optional email copy. The customer is a user of this workflow, so this is internal application work rather than a message flow to another pool. Retry notification failures without taking payment again.
+Outputs: Confirmation reference/delivery status.
+Done when: Confirmation is available/issued and the checkout can finish. Reading it, delivery of goods and later settlement are outside this process.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="g10.checkout.confirm-customer" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_producers_notified</bpmn:incoming>
+      <bpmn:outgoing>f_done</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="BasketValid" name="Basket valid?" default="f_invalid">
+      <bpmn:incoming>f_checked</bpmn:incoming>
+      <bpmn:outgoing>f_valid</bpmn:outgoing>
+      <bpmn:outgoing>f_invalid</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="Continue" name="Continue?" default="f_cancel_amend">
+      <bpmn:incoming>f_amended</bpmn:incoming>
+      <bpmn:outgoing>f_recheck</bpmn:outgoing>
+      <bpmn:outgoing>f_cancel_amend</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="Confirmed" name="Purchase confirmed?" default="f_cancel_review">
+      <bpmn:incoming>f_reviewed</bpmn:incoming>
+      <bpmn:outgoing>f_confirmed</bpmn:outgoing>
+      <bpmn:outgoing>f_cancel_review</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="PaymentStatus" name="Payment result?">
+      <bpmn:incoming>f_payment_result</bpmn:incoming>
+      <bpmn:outgoing>f_success</bpmn:outgoing>
+      <bpmn:outgoing>f_decline</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="Retry" name="Retry payment?" default="f_cancel_retry">
+      <bpmn:incoming>f_retry_decided</bpmn:incoming>
+      <bpmn:outgoing>f_retry</bpmn:outgoing>
+      <bpmn:outgoing>f_cancel_retry</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="MergePayment">
+      <bpmn:incoming>f_created</bpmn:incoming>
+      <bpmn:incoming>f_retry</bpmn:incoming>
+      <bpmn:incoming>f_recovered</bpmn:incoming>
+      <bpmn:outgoing>f_to_payment</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:boundaryEvent id="PaymentProblem" name="Unresolved payment issue" attachedToRef="TakePayment" cancelActivity="true">
+      <bpmn:documentation>After bounded worker retries, unresolved service unavailability or uncertain status must throw PAYMENT_REVIEW_REQUIRED. This catches that explicit BPMN error, cancels the task activity and routes to human investigation. Ordinary failed jobs do not automatically trigger this boundary.</bpmn:documentation>
+      <bpmn:outgoing>f_review_issue</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorCatch_Payment" errorRef="Error_PaymentReview"/>
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="Cancelled" name="Checkout cancelled">
+      <bpmn:incoming>f_closed</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="Completed" name="Paid order confirmed">
+      <bpmn:incoming>f_done</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f_start" sourceRef="Start" targetRef="MergeCheckBasket"/>
+    <bpmn:sequenceFlow id="f_to_check" sourceRef="MergeCheckBasket" targetRef="CheckBasket"/>
+    <bpmn:sequenceFlow id="f_checked" sourceRef="CheckBasket" targetRef="BasketValid"/>
+    <bpmn:sequenceFlow id="f_valid" sourceRef="BasketValid" targetRef="ReviewOrder" name="Yes">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= checkoutValid = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_invalid" sourceRef="BasketValid" targetRef="AmendBasket" name="No / correction needed"/>
+    <bpmn:sequenceFlow id="f_amended" sourceRef="AmendBasket" targetRef="Continue"/>
+    <bpmn:sequenceFlow id="f_recheck" sourceRef="Continue" targetRef="MergeCheckBasket" name="Recheck">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= continueCheckout = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_cancel_amend" sourceRef="Continue" targetRef="MergeCloseCheckout" name="Cancel"/>
+    <bpmn:sequenceFlow id="f_reviewed" sourceRef="ReviewOrder" targetRef="Confirmed"/>
+    <bpmn:sequenceFlow id="f_confirmed" sourceRef="Confirmed" targetRef="CreateOrder" name="Yes">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= purchaseConfirmed = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_cancel_review" sourceRef="Confirmed" targetRef="MergeCloseCheckout" name="No / cancel"/>
+    <bpmn:sequenceFlow id="f_created" sourceRef="CreateOrder" targetRef="MergePayment"/>
+    <bpmn:sequenceFlow id="f_to_payment" sourceRef="MergePayment" targetRef="TakePayment"/>
+    <bpmn:sequenceFlow id="f_payment_result" sourceRef="TakePayment" targetRef="PaymentStatus"/>
+    <bpmn:sequenceFlow id="f_success" sourceRef="PaymentStatus" targetRef="FinaliseOrder" name="Succeeded">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= paymentStatus = "succeeded"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_decline" sourceRef="PaymentStatus" targetRef="RetryPayment" name="Declined">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= paymentStatus = "declined"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_retry_decided" sourceRef="RetryPayment" targetRef="Retry"/>
+    <bpmn:sequenceFlow id="f_retry" sourceRef="Retry" targetRef="MergePayment" name="Retry">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= retryPayment = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_cancel_retry" sourceRef="Retry" targetRef="MergeCloseCheckout" name="Cancel"/>
+    <bpmn:sequenceFlow id="f_to_close" sourceRef="MergeCloseCheckout" targetRef="CloseCheckout"/>
+    <bpmn:sequenceFlow id="f_closed" sourceRef="CloseCheckout" targetRef="Cancelled"/>
+    <bpmn:sequenceFlow id="f_review_issue" sourceRef="PaymentProblem" targetRef="InvestigatePayment"/>
+    <bpmn:sequenceFlow id="f_recovered" sourceRef="InvestigatePayment" targetRef="MergePayment" name="Check same attempt"/>
+    <bpmn:sequenceFlow id="f_recorded" sourceRef="FinaliseOrder" targetRef="NotifyProducers"/>
+    <bpmn:sequenceFlow id="f_producers_notified" sourceRef="NotifyProducers" targetRef="ConfirmCustomer"/>
+    <bpmn:sequenceFlow id="f_done" sourceRef="ConfirmCustomer" targetRef="Completed"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram_Checkout">
+    <bpmndi:BPMNPlane id="Plane_Checkout" bpmnElement="Collaboration_Checkout">
+      <bpmndi:BPMNShape id="Shape_Pool_Producers" bpmnElement="Pool_Producers" isHorizontal="true">
+        <dc:Bounds x="60" y="70" width="2320" height="60"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Pool_Checkout" bpmnElement="Pool_Checkout" isHorizontal="true" isExpanded="true">
+        <dc:Bounds x="60" y="180" width="2320" height="900"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Pool_Payment" bpmnElement="Pool_Payment" isHorizontal="true">
+        <dc:Bounds x="60" y="1140" width="2320" height="60"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Customer" bpmnElement="Lane_Customer" isHorizontal="true">
+        <dc:Bounds x="90" y="180" width="2290" height="270"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Platform" bpmnElement="Lane_Platform" isHorizontal="true">
+        <dc:Bounds x="90" y="450" width="2290" height="450"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Finance" bpmnElement="Lane_Finance" isHorizontal="true">
+        <dc:Bounds x="90" y="900" width="2290" height="180"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_CheckBasket" bpmnElement="CheckBasket">
+        <dc:Bounds x="280" y="650" width="160" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_MergeCheckBasket" bpmnElement="MergeCheckBasket" isMarkerVisible="true">
+        <dc:Bounds x="210" y="665" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_AmendBasket" bpmnElement="AmendBasket">
+        <dc:Bounds x="300" y="250" width="160" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_ReviewOrder" bpmnElement="ReviewOrder">
+        <dc:Bounds x="750" y="250" width="160" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_CreateOrder" bpmnElement="CreateOrder">
+        <dc:Bounds x="900" y="650" width="170" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_TakePayment" bpmnElement="TakePayment">
+        <dc:Bounds x="1250" y="640" width="175" height="100"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_MergePayment" bpmnElement="MergePayment" isMarkerVisible="true">
+        <dc:Bounds x="1150" y="665" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_RetryPayment" bpmnElement="RetryPayment">
+        <dc:Bounds x="1460" y="250" width="170" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_CloseCheckout" bpmnElement="CloseCheckout">
+        <dc:Bounds x="1870" y="470" width="180" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_MergeCloseCheckout" bpmnElement="MergeCloseCheckout" isMarkerVisible="true">
+        <dc:Bounds x="1790" y="485" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_InvestigatePayment" bpmnElement="InvestigatePayment">
+        <dc:Bounds x="1200" y="950" width="200" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_FinaliseOrder" bpmnElement="FinaliseOrder">
+        <dc:Bounds x="1600" y="650" width="185" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_NotifyProducers" bpmnElement="NotifyProducers">
+        <dc:Bounds x="1830" y="650" width="165" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_ConfirmCustomer" bpmnElement="ConfirmCustomer">
+        <dc:Bounds x="2050" y="650" width="165" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_BasketValid" bpmnElement="BasketValid" isMarkerVisible="true">
+        <dc:Bounds x="480" y="665" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="452" y="625" width="110" height="30"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Continue" bpmnElement="Continue" isMarkerVisible="true">
+        <dc:Bounds x="520" y="265" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="500" y="325" width="90" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Confirmed" bpmnElement="Confirmed" isMarkerVisible="true">
+        <dc:Bounds x="960" y="265" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="925" y="325" width="125" height="30"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_PaymentStatus" bpmnElement="PaymentStatus" isMarkerVisible="true">
+        <dc:Bounds x="1500" y="665" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1470" y="740" width="110" height="30"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Retry" bpmnElement="Retry" isMarkerVisible="true">
+        <dc:Bounds x="1680" y="265" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1640" y="325" width="120" height="30"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Start" bpmnElement="Start">
+        <dc:Bounds x="140" y="672" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="125" y="715" width="105" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_PaymentProblem" bpmnElement="PaymentProblem">
+        <dc:Bounds x="1312" y="722" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1338" y="850" width="105" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Cancelled" bpmnElement="Cancelled">
+        <dc:Bounds x="2100" y="492" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2065" y="535" width="110" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Completed" bpmnElement="Completed">
+        <dc:Bounds x="2280" y="672" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2243" y="715" width="110" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f_start" bpmnElement="f_start">
+        <di:waypoint x="176" y="690"/>
+        <di:waypoint x="210" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_to_check" bpmnElement="f_to_check">
+        <di:waypoint x="260" y="690"/>
+        <di:waypoint x="280" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_checked" bpmnElement="f_checked">
+        <di:waypoint x="440" y="690"/>
+        <di:waypoint x="480" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_valid" bpmnElement="f_valid">
+        <di:waypoint x="530" y="690"/>
+        <di:waypoint x="700" y="690"/>
+        <di:waypoint x="700" y="290"/>
+        <di:waypoint x="750" y="290"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="640" y="660" width="40" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_invalid" bpmnElement="f_invalid">
+        <di:waypoint x="505" y="665"/>
+        <di:waypoint x="505" y="430"/>
+        <di:waypoint x="380" y="430"/>
+        <di:waypoint x="380" y="330"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="385" y="440" width="160" height="25"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_amended" bpmnElement="f_amended">
+        <di:waypoint x="460" y="290"/>
+        <di:waypoint x="520" y="290"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_recheck" bpmnElement="f_recheck">
+        <di:waypoint x="545" y="315"/>
+        <di:waypoint x="545" y="405"/>
+        <di:waypoint x="235" y="405"/>
+        <di:waypoint x="235" y="665"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="455" y="380" width="65" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_cancel_amend" bpmnElement="f_cancel_amend">
+        <di:waypoint x="545" y="265"/>
+        <di:waypoint x="545" y="195"/>
+        <di:waypoint x="1760" y="195"/>
+        <di:waypoint x="1760" y="510"/>
+        <di:waypoint x="1790" y="510"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="650" y="198" width="60" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_reviewed" bpmnElement="f_reviewed">
+        <di:waypoint x="910" y="290"/>
+        <di:waypoint x="960" y="290"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_confirmed" bpmnElement="f_confirmed">
+        <di:waypoint x="985" y="315"/>
+        <di:waypoint x="985" y="650"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="992" y="600" width="35" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_cancel_review" bpmnElement="f_cancel_review">
+        <di:waypoint x="985" y="265"/>
+        <di:waypoint x="985" y="215"/>
+        <di:waypoint x="1740" y="215"/>
+        <di:waypoint x="1740" y="510"/>
+        <di:waypoint x="1790" y="510"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1080" y="218" width="80" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_created" bpmnElement="f_created">
+        <di:waypoint x="1070" y="690"/>
+        <di:waypoint x="1150" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_to_payment" bpmnElement="f_to_payment">
+        <di:waypoint x="1200" y="690"/>
+        <di:waypoint x="1250" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_payment_result" bpmnElement="f_payment_result">
+        <di:waypoint x="1425" y="690"/>
+        <di:waypoint x="1500" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_success" bpmnElement="f_success">
+        <di:waypoint x="1550" y="690"/>
+        <di:waypoint x="1600" y="690"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1535" y="620" width="80" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_decline" bpmnElement="f_decline">
+        <di:waypoint x="1525" y="665"/>
+        <di:waypoint x="1525" y="330"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1535" y="505" width="70" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_retry_decided" bpmnElement="f_retry_decided">
+        <di:waypoint x="1630" y="290"/>
+        <di:waypoint x="1680" y="290"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_retry" bpmnElement="f_retry">
+        <di:waypoint x="1705" y="265"/>
+        <di:waypoint x="1705" y="235"/>
+        <di:waypoint x="1175" y="235"/>
+        <di:waypoint x="1175" y="665"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1230" y="242" width="50" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_cancel_retry" bpmnElement="f_cancel_retry">
+        <di:waypoint x="1730" y="290"/>
+        <di:waypoint x="1815" y="290"/>
+        <di:waypoint x="1815" y="485"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1745" y="265" width="60" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_to_close" bpmnElement="f_to_close">
+        <di:waypoint x="1840" y="510"/>
+        <di:waypoint x="1870" y="510"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_closed" bpmnElement="f_closed">
+        <di:waypoint x="2050" y="510"/>
+        <di:waypoint x="2100" y="510"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_review_issue" bpmnElement="f_review_issue">
+        <di:waypoint x="1330" y="758"/>
+        <di:waypoint x="1330" y="950"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_recovered" bpmnElement="f_recovered">
+        <di:waypoint x="1400" y="990"/>
+        <di:waypoint x="1470" y="990"/>
+        <di:waypoint x="1470" y="810"/>
+        <di:waypoint x="1175" y="810"/>
+        <di:waypoint x="1175" y="715"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1480" y="935" width="110" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_recorded" bpmnElement="f_recorded">
+        <di:waypoint x="1785" y="690"/>
+        <di:waypoint x="1830" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_producers_notified" bpmnElement="f_producers_notified">
+        <di:waypoint x="1995" y="690"/>
+        <di:waypoint x="2050" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_done" bpmnElement="f_done">
+        <di:waypoint x="2215" y="690"/>
+        <di:waypoint x="2280" y="690"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_mf_producer" bpmnElement="mf_producer">
+        <di:waypoint x="1912" y="650"/>
+        <di:waypoint x="1912" y="610"/>
+        <di:waypoint x="2250" y="610"/>
+        <di:waypoint x="2250" y="130"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2090" y="570" width="155" height="35"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_mf_request" bpmnElement="mf_request">
+        <di:waypoint x="1270" y="740"/>
+        <di:waypoint x="1270" y="780"/>
+        <di:waypoint x="1100" y="780"/>
+        <di:waypoint x="1100" y="1140"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="985" y="1100" width="110" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_mf_result" bpmnElement="mf_result">
+        <di:waypoint x="1450" y="1140"/>
+        <di:waypoint x="1450" y="790"/>
+        <di:waypoint x="1395" y="790"/>
+        <di:waypoint x="1395" y="740"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1460" y="1100" width="110" height="20"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
